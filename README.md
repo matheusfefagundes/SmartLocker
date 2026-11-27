@@ -87,21 +87,24 @@ Diretrizes técnicas para assegurar manutenibilidade, segurança e alinhamento c
 O sistema foi planejado em camadas evolutivas (N1 → N2 → N3), começando por um MVP funcional e evoluindo para automações e regras de cobrança.
 
 ```
-┌────────────────────────────────────────────────┐
-│                Cliente (Web)                   │
-│      Next.js (App Router) + React + UI Kit     │
-└────────────────────┬───────────────────────────┘
-                     │ HTTPS / REST (API Routes)
-┌───────────────────▼────────────────────────────┐
-│              Camada de Aplicação               │
-│   Next.js API Routes (Route Handlers) + Auth   │
-│      Validação de regras de negócio (RN)       │
-└────────────────────┬───────────────────────────┘
-                     │ Prisma Client
-┌───────────────────▼────────────────────────────┐
-│                Camada de Dados                 │
-│         Prisma ORM + PostgreSQL (16+)          │
-└────────────────────────────────────────────────┘
+┌──────────────────────────┐   ┌──────────────────────────────────────┐
+│      Cliente (Web/PWA)   │   │       Chamadores sem sessão          │
+│ Next.js + React + shadcn │   │ Vercel Cron · fechaduras IoT · PIX   │
+└────────────┬─────────────┘   └──────────────────┬───────────────────┘
+             │ HTTPS (sessão JWT)                 │ HTTPS (segredo próprio)
+┌────────────▼────────────────────────────────────▼───────────────────┐
+│               Route Handlers (src/app/api)                          │
+│  autenticação, papel, filial e validação Zod; sem regra de negócio  │
+└────────────────────────────────┬────────────────────────────────────┘
+                                 │
+┌────────────────────────────────▼────────────────────────────────────┐
+│               Serviços de domínio (src/server)                      │
+│  regras de negócio, transações Prisma e auditoria na mesma transação│
+└────────────────────────────────┬────────────────────────────────────┘
+                                 │ Prisma Client
+┌────────────────────────────────▼────────────────────────────────────┐
+│               PostgreSQL 15+ (Neon em produção)                     │
+└─────────────────────────────────────────────────────────────────────┘
 ```
 
 **Padrão adotado:** Fullstack Next.js — o front-end (React/App Router) e o back-end (API Routes / Route Handlers) convivem no mesmo projeto, com o Prisma atuando como camada de acesso a dados sobre o PostgreSQL.
@@ -116,8 +119,11 @@ O sistema foi planejado em camadas evolutivas (N1 → N2 → N3), começando por
 | ORM | Prisma |
 | Banco de dados | PostgreSQL |
 | Autenticação | NextAuth.js (Credentials Provider, sessão JWT) |
+| Estado no cliente | TanStack React Query |
 | Validação | Zod |
-| Deploy | Vercel |
+| Testes | Vitest + `@vitest/coverage-v8` (mínimo de 80% no back-end) |
+| CI e jobs | GitHub Actions (CI, backup, integridade) e Vercel Cron (abandono, expurgo) |
+| Deploy | Vercel + Neon (PostgreSQL) |
 
 ## Modelo de Dados
 
@@ -294,14 +300,19 @@ Até haver hardware e contratos reais, três integrações são **simuladas** e 
 
 ```
 smartlocker/
+├── .github/workflows/  # CI e manutenção agendada (backup e integridade)
+├── docs/               # Mapeamento das manutenções MNT-01 a MNT-22
 ├── prisma/
-│   ├── schema.prisma  # Modelo de dados
+│   ├── migrations/     # Migrações versionadas
+│   ├── schema.prisma   # Modelo de dados
 │   └── seed.ts         # Dados de exemplo (admin + alunos + armários)
+├── scripts/            # Build da Vercel, backup e verificação de integridade
 ├── src/
+│   ├── __tests__/      # Testes Vitest (serviços, rotas e débitos corrigidos)
 │   ├── app/
 │   │   ├── api/            # API Routes (lista completa em "Rotas da API")
-│   │   ├── (dashboard)/    # Painel administrativo (ocupação, armários, histórico)
-│   │   ├── (app)/          # Área do aluno (armários, meu armário)
+│   │   ├── (dashboard)/    # Painel admin: ocupação, armários, manutenção, inspeções, usuários, auditoria, histórico
+│   │   ├── (app)/          # Área do aluno: armários, meu armário, perfil
 │   │   ├── login/          # Tela de login
 │   │   └── registro/       # Tela de cadastro
 │   ├── components/    # Componentes React compartilhados
@@ -309,13 +320,14 @@ smartlocker/
 │   ├── hooks/          # Hooks customizados (useArmarios, useCheckIn, useAuth...)
 │   ├── lib/            # Infraestrutura: Prisma client, NextAuth, auth de API, helpers de rota
 │   ├── providers/      # Context providers (Session, QueryClient, Theme)
-│   ├── schemas/        # Schemas de validação Zod (armario, auth, checkin)
+│   ├── schemas/        # Schemas de validação Zod (armario, auth, checkin, manutencao, operacoes)
 │   ├── server/         # Regras de negócio com Prisma (uso, armários, usuários, manutenção, tarifação, LGPD...)
 │   ├── services/       # Camada de serviços client-side (fetch às API Routes)
 │   ├── types/          # Tipagens TypeScript
 │   ├── utils/          # Funções puras (formatação, datas, query strings, classes)
 │   └── middleware.ts   # Autenticação e controle de acesso por papel (rota)
-├── public/
+├── public/             # Ícones, manifest e service worker (PWA)
+├── vercel.json         # Agendamento dos jobs (Vercel Cron)
 ├── .env.example
 ├── package.json
 └── README.md

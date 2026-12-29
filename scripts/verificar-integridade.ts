@@ -128,7 +128,7 @@ async function executarVerificacao() {
   }
 }
 
-if (require.main === module) {
+if (process.argv[1]?.includes("verificar-integridade")) {
   executarVerificacao().catch((err) => {
     console.error("[ERRO] Falha ao verificar integridade:", err);
     process.exit(1);
